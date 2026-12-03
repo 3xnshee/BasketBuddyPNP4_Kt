@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -11,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.basketbuddy.data.preferences.BasketBuddyPreferences
@@ -20,8 +22,10 @@ import com.example.basketbuddy.ui.screens.HomeScreen
 import com.example.basketbuddy.ui.screens.ShoppingListScreen
 import com.example.basketbuddy.ui.screens.PantryScreen
 import com.example.basketbuddy.ui.screens.SettingsScreen
+import com.example.basketbuddy.ui.screens.AuthenticationScreen
 import com.example.basketbuddy.ui.theme.BasketBuddyTheme
 import com.example.basketbuddy.viewmodel.BasketBuddyViewModel
+import com.example.basketbuddy.viewmodel.AuthenticationViewModel
 
 // Main entry point for Basket Buddy
 class MainActivity : ComponentActivity() {
@@ -43,7 +47,8 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BasketBuddyApp(
-    basketBuddyViewModel: BasketBuddyViewModel = viewModel()
+    basketBuddyViewModel: BasketBuddyViewModel = viewModel(),
+    authenticationViewModel: AuthenticationViewModel = viewModel()
 ) {
 
     // Retrieve the current application context
@@ -64,6 +69,11 @@ fun BasketBuddyApp(
         mutableStateOf(NavigationItem.HOME)
     }
 
+    // Control authentication screen visibility
+    var showAuthentication by rememberSaveable {
+        mutableStateOf(false)
+    }
+
     // Observe persistent shopping list data
     val shoppingItems by basketBuddyViewModel
         .shoppingItems.collectAsStateWithLifecycle()
@@ -75,6 +85,67 @@ fun BasketBuddyApp(
     // Observe database error messages
     val errorMessage by basketBuddyViewModel
         .errorMessage.collectAsStateWithLifecycle()
+
+    // Observe the currently authenticated user
+    val currentUser by authenticationViewModel
+        .currentUser.collectAsStateWithLifecycle()
+
+    // Observe authentication loading state
+    val authenticationLoading by authenticationViewModel
+        .isLoading.collectAsStateWithLifecycle()
+
+    // Observe authentication error messages
+    val authenticationError by authenticationViewModel
+        .errorMessage.collectAsStateWithLifecycle()
+
+    // Observe authentication success messages
+    val authenticationSuccess by authenticationViewModel
+        .successMessage.collectAsStateWithLifecycle()
+
+    // Observe account inventory loading state
+    val isAccountLoading by basketBuddyViewModel
+        .isAccountLoading.collectAsStateWithLifecycle()
+
+    // Observe cloud operation loading state
+    val isCloudLoading by basketBuddyViewModel
+        .isCloudLoading.collectAsStateWithLifecycle()
+
+    // Observe cloud operation error messages
+    val cloudErrorMessage by basketBuddyViewModel
+        .cloudErrorMessage.collectAsStateWithLifecycle()
+
+    // Observe cloud operation success messages
+    val cloudSuccessMessage by basketBuddyViewModel
+        .cloudSuccessMessage.collectAsStateWithLifecycle()
+
+    // Track the account connected to the local database
+    var activeUserId by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    var accountInitialized by remember {
+        mutableStateOf(false)
+    }
+
+    // Determine whether the active account is ready
+    val accountReady =
+        accountInitialized &&
+                activeUserId == currentUser?.uid &&
+                !isAccountLoading
+
+    // Switch local databases when authentication changes
+    LaunchedEffect(currentUser?.uid) {
+
+        accountInitialized = false
+
+        val userId = currentUser?.uid
+
+        basketBuddyViewModel.switchAccount(userId)
+
+        activeUserId = userId
+
+        accountInitialized = true
+    }
 
     // Manage application notification messages
     val snackbarHostState = remember {
@@ -92,6 +163,47 @@ fun BasketBuddyApp(
             )
 
             basketBuddyViewModel.clearErrorMessage()
+        }
+    }
+
+    // Return to Settings after successful authentication
+    LaunchedEffect(currentUser, authenticationLoading) {
+
+        if (currentUser != null &&
+            showAuthentication &&
+            !authenticationLoading
+        ) {
+
+            showAuthentication = false
+            selectedItem = NavigationItem.SETTINGS
+        }
+    }
+
+    // Display authentication success messages outside the authentication screen
+    LaunchedEffect(authenticationSuccess, showAuthentication) {
+
+        if (!showAuthentication) {
+
+            authenticationSuccess?.let { message ->
+
+                snackbarHostState.showSnackbar(
+                    message = message,
+                    duration = SnackbarDuration.Short
+                )
+
+                authenticationViewModel.clearMessages()
+            }
+        }
+    }
+
+    // Handle device back navigation from the authentication screen
+    BackHandler(enabled = showAuthentication) {
+
+        if (!authenticationLoading) {
+
+            showAuthentication = false
+            selectedItem = NavigationItem.SETTINGS
+            authenticationViewModel.clearMessages()
         }
     }
 
@@ -126,13 +238,18 @@ fun BasketBuddyApp(
             // Bottom navigation bar
             bottomBar = {
 
-                BottomNavigationBar(
-                    selectedItem = selectedItem,
+                if (!showAuthentication && accountReady && !isCloudLoading) {
 
-                    onItemSelected = { item ->
-                        selectedItem = item
-                    }
-                )
+                    BottomNavigationBar(
+                        selectedItem = selectedItem,
+
+                        onItemSelected = { item ->
+                            if (!basketBuddyViewModel.isCloudLoading.value) {
+                                selectedItem = item
+                            }
+                        }
+                    )
+                }
             },
 
             // Display application error messages
@@ -157,154 +274,268 @@ fun BasketBuddyApp(
                 contentAlignment = Alignment.Center
             ) {
 
-                // Display content based on selected destination
-                when (selectedItem) {
+                // Display the authentication screen when requested
+                if (showAuthentication) {
 
-                    // Home dashboard
-                    NavigationItem.HOME -> {
+                    AuthenticationScreen(
+                        isLoading = authenticationLoading,
+                        errorMessage = authenticationError,
+                        successMessage = authenticationSuccess,
 
-                        HomeScreen(
+                        onSignIn = { email, password ->
 
-                            // Count shopping items not yet purchased
-                            shoppingItemCount = shoppingItems.count {
-                                !it.isPurchased
-                            },
+                            authenticationViewModel.signIn(
+                                email,
+                                password
+                            )
+                        },
 
-                            // Count pantry items currently in stock
-                            pantryItemCount = pantryItems.count {
-                                !it.isOutOfStock
-                            },
+                        onCreateAccount = {
+                                email, password, confirmPassword ->
 
-                            // Navigate to the shopping list
-                            onShoppingClick = {
-                                selectedItem = NavigationItem.SHOPPING
-                            },
+                            authenticationViewModel.createAccount(
+                                email,
+                                password,
+                                confirmPassword
+                            )
+                        },
 
-                            // Navigate to the pantry
-                            onPantryClick = {
-                                selectedItem = NavigationItem.PANTRY
-                            }
+                        onResetPassword = { email ->
+
+                            authenticationViewModel.resetPassword(
+                                email
+                            )
+                        },
+
+                        onClearMessages = {
+
+                            authenticationViewModel.clearMessages()
+                        },
+
+                        onBack = {
+
+                            showAuthentication = false
+                            selectedItem = NavigationItem.SETTINGS
+                        }
+                    )
+
+                } else if (!accountReady) {
+
+                    // Display a loading indicator while switching accounts
+                    Column(
+                        horizontalAlignment =
+                            Alignment.CenterHorizontally,
+
+                        verticalArrangement =
+                            Arrangement.spacedBy(16.dp)
+                    ) {
+
+                        CircularProgressIndicator()
+
+                        Text(
+                            text = "Loading inventory...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
-                    // Shopping List screen
-                    NavigationItem.SHOPPING -> {
+                } else {
 
-                        ShoppingListScreen(
-                            shoppingItems = shoppingItems,
+                    // Display content based on selected destination
+                    when (selectedItem) {
 
-                            // Add a new shopping item
-                            onAddItem = { name ->
+                        // Home dashboard
+                        NavigationItem.HOME -> {
 
-                                basketBuddyViewModel
-                                    .addShoppingItem(name)
-                            },
+                            HomeScreen(
 
-                            // Delete an existing shopping item
-                            onDeleteItem = { id ->
+                                // Count shopping items not yet purchased
+                                shoppingItemCount = shoppingItems.count {
+                                    !it.isPurchased
+                                },
 
-                                basketBuddyViewModel
-                                    .deleteShoppingItem(id)
-                            },
+                                // Count pantry items currently in stock
+                                pantryItemCount = pantryItems.count {
+                                    !it.isOutOfStock
+                                },
 
-                            // Update an item's quantity
-                            onQuantityChange = { id, quantity ->
+                                // Navigate to the shopping list
+                                onShoppingClick = {
+                                    selectedItem = NavigationItem.SHOPPING
+                                },
 
-                                basketBuddyViewModel
-                                    .updateShoppingQuantity(
-                                        id,
-                                        quantity
-                                    )
-                            },
+                                // Navigate to the pantry
+                                onPantryClick = {
+                                    selectedItem = NavigationItem.PANTRY
+                                }
+                            )
+                        }
 
-                            // Update an item's purchase status
-                            onPurchasedChange = { id, purchased ->
+                        // Shopping List screen
+                        NavigationItem.SHOPPING -> {
 
-                                basketBuddyViewModel
-                                    .updatePurchasedStatus(
-                                        id,
-                                        purchased
-                                    )
-                            },
+                            ShoppingListScreen(
+                                shoppingItems = shoppingItems,
 
-                            // Transfer purchased items into the pantry
-                            onTransferToPantry = {
+                                // Add a new shopping item
+                                onAddItem = { name ->
 
-                                basketBuddyViewModel
-                                    .transferPurchasedItems()
-                            },
+                                    basketBuddyViewModel
+                                        .addShoppingItem(name)
+                                },
 
-                            // Update an existing shopping item
-                            onEditItem = { id, name, quantity ->
+                                // Delete an existing shopping item
+                                onDeleteItem = { id ->
 
-                                basketBuddyViewModel
-                                    .editShoppingItem(
-                                        id,
-                                        name,
-                                        quantity
-                                    )
-                            }
-                        )
-                    }
+                                    basketBuddyViewModel
+                                        .deleteShoppingItem(id)
+                                },
 
-                    // Pantry screen
-                    NavigationItem.PANTRY -> {
+                                // Update an item's quantity
+                                onQuantityChange = { id, quantity ->
 
-                        PantryScreen(
-                            pantryItems = pantryItems,
+                                    basketBuddyViewModel
+                                        .updateShoppingQuantity(
+                                            id,
+                                            quantity
+                                        )
+                                },
 
-                            // Add a new pantry item
-                            onAddItem = { name ->
+                                // Update an item's purchase status
+                                onPurchasedChange = { id, purchased ->
 
-                                basketBuddyViewModel
-                                    .addPantryItem(name)
-                            },
+                                    basketBuddyViewModel
+                                        .updatePurchasedStatus(
+                                            id,
+                                            purchased
+                                        )
+                                },
 
-                            // Permanently delete a pantry item
-                            onDeleteItem = { id ->
+                                // Transfer purchased items into the pantry
+                                onTransferToPantry = {
 
-                                basketBuddyViewModel
-                                    .deletePantryItem(id)
-                            },
+                                    basketBuddyViewModel
+                                        .transferPurchasedItems()
+                                },
 
-                            // Update the current pantry quantity
-                            onQuantityChange = { id, quantity ->
+                                // Update an existing shopping item
+                                onEditItem = { id, name, quantity ->
 
-                                basketBuddyViewModel
-                                    .updatePantryQuantity(
-                                        id,
-                                        quantity
-                                    )
-                            },
+                                    basketBuddyViewModel
+                                        .editShoppingItem(
+                                            id,
+                                            name,
+                                            quantity
+                                        )
+                                }
+                            )
+                        }
 
-                            // Update an existing pantry item
-                            onEditItem = { id, name, quantity ->
+                        // Pantry screen
+                        NavigationItem.PANTRY -> {
 
-                                basketBuddyViewModel
-                                    .editPantryItem(
-                                        id,
-                                        name,
-                                        quantity
-                                    )
-                            }
-                        )
-                    }
+                            PantryScreen(
+                                pantryItems = pantryItems,
 
-                    // Settings screen
-                    NavigationItem.SETTINGS -> {
+                                // Add a new pantry item
+                                onAddItem = { name ->
 
-                        SettingsScreen(
-                            darkTheme = darkTheme,
+                                    basketBuddyViewModel
+                                        .addPantryItem(name)
+                                },
 
-                            // Update the application theme
-                            onDarkThemeChange = { enabled ->
+                                // Permanently delete a pantry item
+                                onDeleteItem = { id ->
 
-                                darkTheme = enabled
+                                    basketBuddyViewModel
+                                        .deletePantryItem(id)
+                                },
 
-                                // Save the selected application theme
-                                preferences.setDarkTheme(enabled)
-                            }
-                        )
+                                // Update the current pantry quantity
+                                onQuantityChange = { id, quantity ->
+
+                                    basketBuddyViewModel
+                                        .updatePantryQuantity(
+                                            id,
+                                            quantity
+                                        )
+                                },
+
+                                // Update an existing pantry item
+                                onEditItem = { id, name, quantity ->
+
+                                    basketBuddyViewModel
+                                        .editPantryItem(
+                                            id,
+                                            name,
+                                            quantity
+                                        )
+                                }
+                            )
+                        }
+
+                        // Settings screen
+                        NavigationItem.SETTINGS -> {
+
+                            SettingsScreen(
+                                darkTheme = darkTheme,
+
+                                // Update the application theme
+                                onDarkThemeChange = { enabled ->
+
+                                    darkTheme = enabled
+
+                                    // Save the selected application theme
+                                    preferences.setDarkTheme(enabled)
+                                },
+
+                                // Display the current authentication status
+                                isSignedIn = currentUser != null,
+
+                                // Display the authenticated user's email
+                                userEmail = currentUser?.email,
+
+                                // Display authentication loading state
+                                isLoading = authenticationLoading,
+
+                                // Open the authentication screen
+                                onSignInClick = {
+
+                                    authenticationViewModel.clearMessages()
+                                    showAuthentication = true
+                                },
+
+                                // Sign out of the current account
+                                onSignOutClick = {
+
+                                    if (!basketBuddyViewModel.isCloudLoading.value) {
+                                        authenticationViewModel.signOut()
+                                    }
+                                },
+
+                                // Display cloud operation loading state
+                                isCloudLoading = isCloudLoading,
+
+                                // Display cloud operation messages
+                                cloudErrorMessage = cloudErrorMessage,
+                                cloudSuccessMessage = cloudSuccessMessage,
+
+                                // Back up the active account's inventory
+                                onBackupClick = {
+                                    basketBuddyViewModel.backupInventory()
+                                },
+
+                                // Restore the active account's inventory
+                                onRestoreClick = {
+                                    basketBuddyViewModel.restoreInventoryFromCloud()
+                                },
+
+                                // Clear previous cloud operation messages
+                                onClearCloudMessages = {
+                                    basketBuddyViewModel.clearCloudMessages()
+                                }
+                            )
+                        }
                     }
                 }
             }

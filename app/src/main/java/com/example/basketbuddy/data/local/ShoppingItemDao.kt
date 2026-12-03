@@ -43,4 +43,16 @@ interface ShoppingItemDao {
     // Delete successfully transferred shopping items
     @Query("DELETE FROM shopping_items WHERE id IN (:ids)")
     suspend fun deleteTransferredItems(ids: List<Long>)
+
+    // Retrieve a snapshot of all shopping items for cloud backup
+    @Query("SELECT * FROM shopping_items ORDER BY id ASC")
+    suspend fun getAllItemsSnapshot(): List<ShoppingItem>
+
+    // Insert multiple shopping items during cloud restoration
+    @Insert
+    suspend fun insertItems(items: List<ShoppingItem>)
+
+    // Delete all shopping items during cloud restoration
+    @Query("DELETE FROM shopping_items")
+    suspend fun deleteAllItems()
 }

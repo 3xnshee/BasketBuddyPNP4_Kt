@@ -7,8 +7,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ShoppingBasket
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -17,8 +23,29 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SettingsScreen(
     darkTheme: Boolean,
-    onDarkThemeChange: (Boolean) -> Unit
+    onDarkThemeChange: (Boolean) -> Unit,
+    isSignedIn: Boolean = false,
+    userEmail: String? = null,
+    isLoading: Boolean = false,
+    onSignInClick: () -> Unit = {},
+    onSignOutClick: () -> Unit = {},
+    isCloudLoading: Boolean = false,
+    cloudErrorMessage: String? = null,
+    cloudSuccessMessage: String? = null,
+    onBackupClick: () -> Unit = {},
+    onRestoreClick: () -> Unit = {},
+    onClearCloudMessages: () -> Unit = {}
 ) {
+
+    // Control cloud backup confirmation dialog
+    var showBackupConfirmation by remember(isSignedIn, userEmail) {
+        mutableStateOf(false)
+    }
+
+    // Control cloud restoration confirmation dialog
+    var showRestoreConfirmation by remember(isSignedIn, userEmail) {
+        mutableStateOf(false)
+    }
 
     // Scrollable settings content
     Column(
@@ -42,6 +69,241 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        // Account settings heading
+        Text(
+            text = "Account",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        // Account settings card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            elevation = CardDefaults.cardElevation(
+                defaultElevation = 2.dp
+            )
+        ) {
+
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+
+                // Account information
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+
+                    // Account icon
+                    Icon(
+                        imageVector = Icons.Filled.AccountCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(32.dp)
+                    )
+
+                    Spacer(modifier = Modifier.width(16.dp))
+
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+
+                        Text(
+                            text = if (isSignedIn) {
+                                "Signed In"
+                            } else {
+                                "Not Signed In"
+                            },
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        Text(
+                            text = if (isSignedIn) {
+                                userEmail ?: "Email unavailable"
+                            } else {
+                                "Sign in or create a Basket Buddy account"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                // Display available account controls
+                if (isSignedIn) {
+
+                    OutlinedButton(
+                        onClick = onSignOutClick,
+                        enabled = !isLoading && !isCloudLoading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+
+                        Text("Sign Out")
+                    }
+
+                } else {
+
+                    Button(
+                        onClick = onSignInClick,
+                        enabled = !isLoading && !isCloudLoading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+
+                        Text("Sign In / Create Account")
+                    }
+
+                    Text(
+                        text = "You can continue using Basket Buddy without an account.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Cloud storage heading
+        Text(
+            text = "Cloud Storage",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        // Cloud storage card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            elevation = CardDefaults.cardElevation(
+                defaultElevation = 2.dp
+            )
+        ) {
+
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+
+                // Cloud storage information
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+
+                    // Cloud storage icon
+                    Icon(
+                        imageVector = Icons.Filled.Cloud,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(32.dp)
+                    )
+
+                    Spacer(modifier = Modifier.width(16.dp))
+
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+
+                        Text(
+                            text = "Inventory Backup",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        Text(
+                            text = if (isSignedIn) {
+                                "Back up and restore your shopping list and pantry inventory."
+                            } else {
+                                "Sign in to access cloud storage."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                // Back up local inventory to cloud storage
+                Button(
+                    onClick = {
+
+                        onClearCloudMessages()
+                        showBackupConfirmation = true
+                    },
+                    enabled = isSignedIn &&
+                            !isLoading &&
+                            !isCloudLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+
+                    Text("Back Up Inventory")
+                }
+
+                // Restore local inventory from cloud storage
+                OutlinedButton(
+                    onClick = {
+
+                        onClearCloudMessages()
+                        showRestoreConfirmation = true
+                    },
+                    enabled = isSignedIn &&
+                            !isLoading &&
+                            !isCloudLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+
+                    Text("Restore Inventory")
+                }
+
+                // Display cloud operation loading state
+                if (isCloudLoading) {
+
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = "Processing cloud inventory...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Display cloud operation error messages
+                cloudErrorMessage?.let { message ->
+
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                // Display cloud operation success messages
+                cloudSuccessMessage?.let { message ->
+
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                // Display cloud storage connectivity requirements
+                Text(
+                    text = "Cloud operations require an internet connection. Local inventory remains available offline.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
         // Appearance settings heading
         Text(
@@ -184,5 +446,102 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    // Confirm cloud inventory backup
+    if (showBackupConfirmation && isSignedIn) {
+
+        AlertDialog(
+            onDismissRequest = {
+                showBackupConfirmation = false
+            },
+
+            title = {
+                Text("Back Up Inventory")
+            },
+
+            text = {
+                Text(
+                    "Upload your current shopping list and pantry inventory to cloud storage? This will replace your previous cloud backup if no conflicting changes exist."
+                )
+            },
+
+            confirmButton = {
+
+                TextButton(
+                    onClick = {
+
+                        showBackupConfirmation = false
+                        onBackupClick()
+                    },
+                    enabled = !isLoading && !isCloudLoading
+                ) {
+
+                    Text("Back Up")
+                }
+            },
+
+            dismissButton = {
+
+                TextButton(
+                    onClick = {
+                        showBackupConfirmation = false
+                    }
+                ) {
+
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Confirm cloud inventory restoration
+    if (showRestoreConfirmation && isSignedIn) {
+
+        AlertDialog(
+            onDismissRequest = {
+                showRestoreConfirmation = false
+            },
+
+            title = {
+                Text("Restore Inventory")
+            },
+
+            text = {
+                Text(
+                    "Restore your shopping list and pantry inventory from cloud storage? This will replace your current local inventory. Any changes made since your last backup may be lost."
+                )
+            },
+
+            confirmButton = {
+
+                TextButton(
+                    onClick = {
+
+                        showRestoreConfirmation = false
+                        onRestoreClick()
+                    },
+                    enabled = !isLoading && !isCloudLoading
+                ) {
+
+                    Text(
+                        text = "Restore",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+
+            dismissButton = {
+
+                TextButton(
+                    onClick = {
+                        showRestoreConfirmation = false
+                    }
+                ) {
+
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

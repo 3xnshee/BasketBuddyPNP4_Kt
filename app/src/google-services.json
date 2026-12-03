@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "447268625528",
+    "project_id": "basket-buddy-609b5",
+    "storage_bucket": "basket-buddy-609b5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:447268625528:android:26ade86f2e584aae99218d",
+        "android_client_info": {
+          "package_name": "com.example.basketbuddy"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB6PPWV46nNsVoeVq9uIori83j4Qkb9C8k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

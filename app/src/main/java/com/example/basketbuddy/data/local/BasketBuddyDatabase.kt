@@ -29,24 +29,42 @@ abstract class BasketBuddyDatabase : RoomDatabase() {
         // Name of the local SQLite database file
         private const val DATABASE_NAME = "basket_buddy.db"
 
-        // Store a single database instance
-        @Volatile
-        private var INSTANCE: BasketBuddyDatabase? = null
+        // Store database instances for individual accounts
+        private val INSTANCES =
+            mutableMapOf<String, BasketBuddyDatabase>()
+
+        // Determine the database name based on the authenticated user
+        private fun getDatabaseName(userId: String?): String {
+
+            return if (userId.isNullOrBlank()) {
+
+                DATABASE_NAME
+
+            } else {
+
+                "basket_buddy_${userId}.db"
+            }
+        }
 
         // Retrieve or create the database instance
-        fun getDatabase(context: Context): BasketBuddyDatabase {
+        fun getDatabase(
+            context: Context,
+            userId: String? = null
+        ): BasketBuddyDatabase {
 
-            return INSTANCE ?: synchronized(this) {
+            val databaseName = getDatabaseName(userId)
+
+            return synchronized(this) {
 
                 // Check whether another thread created the database
-                INSTANCE ?: Room.databaseBuilder(
+                INSTANCES[databaseName] ?: Room.databaseBuilder(
                     context.applicationContext,
                     BasketBuddyDatabase::class.java,
-                    DATABASE_NAME
+                    databaseName
                 ).build().also { database ->
 
                     // Store the database instance
-                    INSTANCE = database
+                    INSTANCES[databaseName] = database
                 }
             }
         }

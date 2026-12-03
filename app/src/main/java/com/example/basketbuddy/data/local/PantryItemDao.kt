@@ -52,4 +52,16 @@ interface PantryItemDao {
     // Delete a pantry item using its identifier
     @Query("DELETE FROM pantry_items WHERE id = :id")
     suspend fun deleteItemById(id: Long)
+
+    // Retrieve a snapshot of all pantry items for cloud backup
+    @Query("SELECT * FROM pantry_items ORDER BY id ASC")
+    suspend fun getAllItemsSnapshot(): List<PantryItem>
+
+    // Insert multiple pantry items during cloud restoration
+    @Insert
+    suspend fun insertItems(items: List<PantryItem>)
+
+    // Delete all pantry items during cloud restoration
+    @Query("DELETE FROM pantry_items")
+    suspend fun deleteAllItems()
 }

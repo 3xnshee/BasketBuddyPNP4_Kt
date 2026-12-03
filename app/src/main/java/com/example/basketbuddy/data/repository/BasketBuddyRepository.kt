@@ -262,4 +262,111 @@ class BasketBuddyRepository(
             }
         }
     }
+
+    // CLOUD BACKUP AND RESTORATION
+
+    // Store a complete inventory snapshot
+    data class InventorySnapshot(
+        val shoppingItems: List<ShoppingItem>,
+        val pantryItems: List<PantryItem>
+    )
+
+    // Export shopping and pantry inventory for cloud backup
+    suspend fun exportInventory(): InventorySnapshot {
+
+        // Retrieve both inventories within a single transaction
+        return database.withTransaction {
+
+            InventorySnapshot(
+                shoppingItems =
+                    shoppingDao.getAllItemsSnapshot(),
+
+                pantryItems =
+                    pantryDao.getAllItemsSnapshot()
+            )
+        }
+    }
+
+    // Validate inventory before restoring cloud data
+    private fun validateInventory(
+        inventory: InventorySnapshot
+    ) {
+
+        // Validate shopping item identifiers, names, and quantities
+        require(
+            inventory.shoppingItems.all { item ->
+
+                item.id > 0 &&
+                        item.name.isNotBlank() &&
+                        item.quantity >= 1
+            }
+        ) {
+            "The backup contains invalid shopping items."
+        }
+
+        // Validate pantry item identifiers, names, and quantities
+        require(
+            inventory.pantryItems.all { item ->
+
+                item.id > 0 &&
+                        item.name.isNotBlank() &&
+                        item.quantity >= 0
+            }
+        ) {
+            "The backup contains invalid pantry items."
+        }
+
+        // Prevent duplicate shopping item identifiers
+        require(
+            inventory.shoppingItems
+                .map { it.id }
+                .distinct()
+                .size == inventory.shoppingItems.size
+        ) {
+            "The backup contains duplicate shopping item IDs."
+        }
+
+        // Prevent duplicate pantry item identifiers
+        require(
+            inventory.pantryItems
+                .map { it.id }
+                .distinct()
+                .size == inventory.pantryItems.size
+        ) {
+            "The backup contains duplicate pantry item IDs."
+        }
+    }
+
+    // Restore inventory retrieved from cloud storage
+    suspend fun restoreInventory(
+        inventory: InventorySnapshot
+    ) {
+
+        // Validate the backup before modifying local inventory
+        validateInventory(inventory)
+
+        // Restore both inventories within a single transaction
+        database.withTransaction {
+
+            // Remove existing local inventory
+            shoppingDao.deleteAllItems()
+            pantryDao.deleteAllItems()
+
+            // Restore shopping list items
+            if (inventory.shoppingItems.isNotEmpty()) {
+
+                shoppingDao.insertItems(
+                    inventory.shoppingItems
+                )
+            }
+
+            // Restore pantry inventory items
+            if (inventory.pantryItems.isNotEmpty()) {
+
+                pantryDao.insertItems(
+                    inventory.pantryItems
+                )
+            }
+        }
+    }
 }
