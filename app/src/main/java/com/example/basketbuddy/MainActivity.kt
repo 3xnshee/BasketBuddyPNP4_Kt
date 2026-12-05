@@ -470,6 +470,18 @@ fun BasketBuddyApp(
                                             name,
                                             quantity
                                         )
+                                },
+
+                                // Retrieve existing shopping list item names
+                                shoppingItemNames = shoppingItems.map {
+                                    it.name
+                                }.toSet(),
+
+                                // Add an out-of-stock pantry item to the shopping list
+                                onRestockItem = { id ->
+
+                                    basketBuddyViewModel
+                                        .restockPantryItem(id)
                                 }
                             )
                         }

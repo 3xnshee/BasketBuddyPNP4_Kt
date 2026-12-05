@@ -382,6 +382,63 @@ class BasketBuddyViewModel(
         }
     }
 
+    // Add an out-of-stock pantry item to the shopping list
+    fun restockPantryItem(id: Long) {
+
+        executeOperation { repository ->
+
+            // Retrieve the current local inventory
+            val inventory = repository.exportInventory()
+
+            // Find the selected pantry item
+            val pantryItem = inventory.pantryItems.find {
+                it.id == id
+            } ?: return@executeOperation
+
+            // Only allow depleted pantry items to be restocked
+            if (pantryItem.quantity != 0) {
+
+                return@executeOperation
+            }
+
+            // Retrieve the pantry item name
+            val itemName = pantryItem.name.trim()
+
+            // Prevent blank items from being added
+            if (itemName.isBlank()) {
+
+                return@executeOperation
+            }
+
+            // Check whether the item already exists on the shopping list
+            val alreadyExists = inventory.shoppingItems.any {
+
+                it.name.trim().equals(
+                    itemName,
+                    ignoreCase = true
+                )
+            }
+
+            // Prevent duplicate shopping list entries
+            if (alreadyExists) {
+
+                return@executeOperation
+            }
+
+            // Verify that the selected account has not changed
+            if (
+                this.repository !== repository ||
+                cloudRepository.getCurrentUserId() != currentUserId
+            ) {
+
+                return@executeOperation
+            }
+
+            // Add the depleted item to the shopping list
+            repository.addShoppingItem(itemName)
+        }
+    }
+
     // SHOPPING-TO-PANTRY INTEGRATION
 
     // Transfer purchased shopping items into the pantry

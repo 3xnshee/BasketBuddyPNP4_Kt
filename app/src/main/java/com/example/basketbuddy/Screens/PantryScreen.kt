@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,7 +29,9 @@ fun PantryScreen(
     onAddItem: (String) -> Unit,
     onDeleteItem: (Long) -> Unit,
     onQuantityChange: (Long, Int) -> Unit,
-    onEditItem: (Long, String, Int) -> Unit
+    onEditItem: (Long, String, Int) -> Unit,
+    onRestockItem: (Long) -> Unit = {},
+    shoppingItemNames: Set<String> = emptySet()
 ) {
 
     // Store the current item name input
@@ -246,6 +249,19 @@ fun PantryScreen(
                                     item.quantity - 1
                                 )
                             }
+                        },
+
+                        // Determine whether the item is already on the shopping list
+                        isOnShoppingList = shoppingItemNames.any {
+                            it.trim().equals(
+                                item.name.trim(),
+                                ignoreCase = true
+                            )
+                        },
+
+                        // Add the depleted pantry item to the shopping list
+                        onRestock = {
+                            onRestockItem(item.id)
                         }
                     )
                 }
@@ -314,7 +330,9 @@ private fun PantryItemCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onIncreaseQuantity: () -> Unit,
-    onDecreaseQuantity: () -> Unit
+    onDecreaseQuantity: () -> Unit,
+    isOnShoppingList: Boolean,
+    onRestock: () -> Unit
 ) {
 
     // Pantry item card container
@@ -454,6 +472,43 @@ private fun PantryItemCard(
                     Icon(
                         imageVector = Icons.Filled.Add,
                         contentDescription = "Increase quantity"
+                    )
+                }
+            }
+
+            // Display the restock button only when the item is out of stock
+            if (item.quantity == 0) {
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                HorizontalDivider()
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Add the depleted item to the shopping list
+                Button(
+                    onClick = onRestock,
+
+                    // Prevent items already on the shopping list from being added again
+                    enabled = !isOnShoppingList,
+
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+
+                    Icon(
+                        imageVector = Icons.Filled.ShoppingCart,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Text(
+                        text = if (isOnShoppingList) {
+                            "Already on Shopping List"
+                        } else {
+                            "Restock - Add to Shopping List"
+                        }
                     )
                 }
             }
