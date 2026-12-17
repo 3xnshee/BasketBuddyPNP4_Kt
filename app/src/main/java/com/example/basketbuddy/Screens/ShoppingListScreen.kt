@@ -3,8 +3,6 @@ package com.example.basketbuddy.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -17,11 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.basketbuddy.data.model.ShoppingItem
 import com.example.basketbuddy.ui.components.EditItemDialog
+import com.example.basketbuddy.ui.components.ItemAutocompleteField
 
 // Main shopping list screen
 @Composable
@@ -129,30 +127,19 @@ fun ShoppingListScreen(
         ) {
 
             // Item name input field
-            OutlinedTextField(
+            ItemAutocompleteField(
                 value = itemName,
 
                 onValueChange = {
                     itemName = it
                 },
 
-                label = {
-                    Text("Item name")
+                // Allow submission using the keyboard
+                onSubmit = {
+                    addItem()
                 },
 
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-
-                // Allow submission using the keyboard
-                keyboardOptions = KeyboardOptions(
-                    imeAction = ImeAction.Done
-                ),
-
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        addItem()
-                    }
-                )
+                modifier = Modifier.weight(1f)
             )
 
             // Add item button

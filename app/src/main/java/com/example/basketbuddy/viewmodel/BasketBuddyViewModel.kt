@@ -8,7 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.basketbuddy.data.local.BasketBuddyDatabase
 import com.example.basketbuddy.data.model.ShoppingItem
 import com.example.basketbuddy.data.model.PantryItem
-import com.example.basketbuddy.data.repository.BasketBuddyRepository
+import com.example.basketbuddy.data.Repository.BasketBuddyRepository
 import com.example.basketbuddy.data.remote.CloudStorageRepository
 import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentSnapshot
@@ -17,7 +17,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
