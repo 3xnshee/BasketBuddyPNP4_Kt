@@ -2,10 +2,12 @@ package com.example.basketbuddy.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.basketbuddy.data.local.BasketBuddyDatabase
+import com.example.basketbuddy.data.local.BackupReminderPreferences
 import com.example.basketbuddy.data.model.ShoppingItem
 import com.example.basketbuddy.data.model.PantryItem
 import com.example.basketbuddy.data.Repository.BasketBuddyRepository
@@ -14,6 +16,7 @@ import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,12 +54,25 @@ class BasketBuddyViewModel(
             Context.MODE_PRIVATE
         )
 
+    // Initialize account-specific backup reminder preferences
+    private val backupReminderPreferences =
+        BackupReminderPreferences(application)
+
     // Prevent simultaneous inventory and cloud operations
     private val inventoryMutex = Mutex()
 
     // Manage account-specific inventory observation
     private var shoppingItemsJob: Job? = null
     private var pantryItemsJob: Job? = null
+
+    // Manage backup reminder observation
+    private var backupReminderJob: Job? = null
+
+    // Track whether the application is currently active
+    private var isReminderTrackingActive = false
+
+    // Track the previous application usage timestamp
+    private var lastBackupReminderTick = 0L
 
     // Observe shopping list data
     private val _shoppingItems =
@@ -107,6 +123,20 @@ class BasketBuddyViewModel(
     val cloudSuccessMessage: StateFlow<String?> =
         _cloudSuccessMessage.asStateFlow()
 
+    // Store whether a backup reminder should be displayed
+    private val _showBackupReminder =
+        MutableStateFlow(false)
+
+    val showBackupReminder: StateFlow<Boolean> =
+        _showBackupReminder.asStateFlow()
+
+    // Store the number of inventory changes awaiting backup
+    private val _unbackedChanges =
+        MutableStateFlow(0L)
+
+    val unbackedChanges: StateFlow<Long> =
+        _unbackedChanges.asStateFlow()
+
     // Track the initial loading state of each inventory
     private var shoppingLoaded = false
     private var pantryLoaded = false
@@ -122,6 +152,8 @@ class BasketBuddyViewModel(
 
         _isAccountLoading.value =
             !shoppingLoaded || !pantryLoaded
+
+        refreshBackupReminder()
     }
 
     // Observe inventory from the active repository
@@ -187,6 +219,13 @@ class BasketBuddyViewModel(
         _shoppingItems.value = emptyList()
         _pantryItems.value = emptyList()
 
+        // Clear backup reminder information from the previous account
+        _showBackupReminder.value = false
+        _unbackedChanges.value = 0L
+
+        lastBackupReminderTick =
+            SystemClock.elapsedRealtime()
+
         clearErrorMessage()
         clearCloudMessages()
 
@@ -204,6 +243,9 @@ class BasketBuddyViewModel(
 
         // Observe the selected account's inventory
         observeInventory()
+
+        // Refresh the selected account's backup reminder
+        refreshBackupReminder()
     }
 
     // Clear the current error message
@@ -242,8 +284,52 @@ class BasketBuddyViewModel(
                         return@withLock
                     }
 
+                    // Capture inventory before performing an account operation
+                    val previousInventory =
+                        if (activeUserId != null) {
+                            activeRepository.exportInventory()
+                        } else {
+                            null
+                        }
+
                     // Execute the requested database operation
                     operation(activeRepository)
+
+                    // Record successful changes for authenticated accounts
+                    if (
+                        activeUserId != null &&
+                        previousInventory != null
+                    ) {
+
+                        val updatedInventory =
+                            activeRepository.exportInventory()
+
+                        val inventoryChanged =
+                            previousInventory.shoppingItems !=
+                                    updatedInventory.shoppingItems ||
+                                    previousInventory.pantryItems !=
+                                    updatedInventory.pantryItems
+
+                        if (inventoryChanged) {
+
+                            // Reset usage timing when the first change is recorded
+                            if (
+                                currentUserId == activeUserId &&
+                                !backupReminderPreferences
+                                    .hasUnbackedChanges(activeUserId)
+                            ) {
+
+                                lastBackupReminderTick =
+                                    SystemClock.elapsedRealtime()
+                            }
+
+                            backupReminderPreferences.recordChange(
+                                activeUserId
+                            )
+
+                            refreshBackupReminder()
+                        }
+                    }
                 }
 
             } catch (exception: CancellationException) {
@@ -269,6 +355,136 @@ class BasketBuddyViewModel(
                 }
             }
         }
+    }
+
+    // BACKUP REMINDER OPERATIONS
+
+    // Refresh the current account's backup reminder state
+    private fun refreshBackupReminder() {
+
+        val userId = currentUserId
+
+        // Prevent reminders for guest users
+        if (
+            userId == null ||
+            cloudRepository.getCurrentUserId() != userId
+        ) {
+
+            _showBackupReminder.value = false
+            _unbackedChanges.value = 0L
+
+            return
+        }
+
+        // Retrieve the number of changes awaiting backup
+        _unbackedChanges.value =
+            backupReminderPreferences.getUnbackedChanges(
+                userId
+            )
+
+        // Determine whether the reminder should be displayed
+        _showBackupReminder.value =
+            isReminderTrackingActive &&
+                    !_isAccountLoading.value &&
+                    !_isCloudLoading.value &&
+                    backupReminderPreferences.shouldShowReminder(
+                        userId
+                    )
+    }
+
+    // Record elapsed application usage time
+    private fun recordBackupReminderTime() {
+
+        val currentTime =
+            SystemClock.elapsedRealtime()
+
+        val elapsedTime =
+            currentTime - lastBackupReminderTick
+
+        lastBackupReminderTick = currentTime
+
+        val userId = currentUserId ?: return
+
+        // Prevent usage tracking for inactive accounts
+        if (
+            !isReminderTrackingActive ||
+            _isAccountLoading.value ||
+            _isCloudLoading.value ||
+            cloudRepository.getCurrentUserId() != userId
+        ) {
+
+            return
+        }
+
+        // Record usage time while inventory changes remain unbacked
+        backupReminderPreferences.recordActiveTime(
+            userId,
+            elapsedTime
+        )
+    }
+
+    // Start or stop backup reminder tracking
+    fun setBackupReminderTracking(active: Boolean) {
+
+        if (isReminderTrackingActive == active) return
+
+        if (active) {
+
+            // Begin tracking active application usage
+            isReminderTrackingActive = true
+
+            lastBackupReminderTick =
+                SystemClock.elapsedRealtime()
+
+            backupReminderJob?.cancel()
+
+            backupReminderJob = viewModelScope.launch {
+
+                while (true) {
+
+                    delay(1000L)
+
+                    recordBackupReminderTime()
+
+                    refreshBackupReminder()
+                }
+            }
+
+        } else {
+
+            // Record remaining usage time before suspending tracking
+            recordBackupReminderTime()
+
+            isReminderTrackingActive = false
+
+            backupReminderJob?.cancel()
+            backupReminderJob = null
+        }
+
+        refreshBackupReminder()
+    }
+
+    // Postpone the current account's backup reminder
+    fun postponeBackupReminder() {
+
+        val userId = currentUserId ?: return
+
+        if (cloudRepository.getCurrentUserId() != userId) return
+
+        backupReminderPreferences.postponeReminder(userId)
+
+        refreshBackupReminder()
+    }
+
+    // Back up inventory using the reminder dialog
+    fun backupFromReminder() {
+
+        if (!_showBackupReminder.value) return
+
+        // Prevent immediate reminders if the backup fails
+        postponeBackupReminder()
+
+        backupInventory()
     }
 
     // SHOPPING LIST OPERATIONS
@@ -667,6 +883,9 @@ class BasketBuddyViewModel(
 
         _isCloudLoading.value = true
 
+        // Hide backup reminders during cloud operations
+        refreshBackupReminder()
+
         viewModelScope.launch {
 
             try {
@@ -729,6 +948,13 @@ class BasketBuddyViewModel(
             } finally {
 
                 _isCloudLoading.value = false
+
+                // Reset usage timing after completing a cloud operation
+                lastBackupReminderTick =
+                    SystemClock.elapsedRealtime()
+
+                // Refresh the backup reminder after completing the operation
+                refreshBackupReminder()
             }
         }
     }
@@ -737,6 +963,12 @@ class BasketBuddyViewModel(
     fun backupInventory() {
 
         executeCloudOperation { userId, activeRepository ->
+
+            // Capture the inventory revision included in the backup
+            val backupRevision =
+                backupReminderPreferences.getCurrentRevision(
+                    userId
+                )
 
             // Export the current local inventory
             val inventory =
@@ -765,6 +997,12 @@ class BasketBuddyViewModel(
             saveCloudRevision(
                 userId,
                 newRevision
+            )
+
+            // Reset backup reminder tracking after a successful upload
+            backupReminderPreferences.markBackupSuccessful(
+                userId,
+                backupRevision
             )
 
             verifyActiveAccount(
@@ -830,6 +1068,11 @@ class BasketBuddyViewModel(
             saveCloudRevision(
                 userId,
                 revision
+            )
+
+            // Clear unbacked changes after a successful restoration
+            backupReminderPreferences.markInventoryRestored(
+                userId
             )
 
             verifyActiveAccount(

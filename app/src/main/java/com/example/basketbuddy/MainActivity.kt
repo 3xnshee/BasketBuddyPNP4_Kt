@@ -13,11 +13,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.basketbuddy.data.preferences.BasketBuddyPreferences
 import com.example.basketbuddy.navigation.BottomNavigationBar
 import com.example.basketbuddy.navigation.NavigationItem
+import com.example.basketbuddy.ui.components.BackupReminderDialog
 import com.example.basketbuddy.ui.screens.HomeScreen
 import com.example.basketbuddy.ui.screens.ShoppingListScreen
 import com.example.basketbuddy.ui.screens.PantryScreen
@@ -30,6 +33,12 @@ import com.example.basketbuddy.viewmodel.AuthenticationViewModel
 // Main entry point for Basket Buddy
 class MainActivity : ComponentActivity() {
 
+    // Retrieve the application ViewModel
+    private val basketBuddyViewModel by lazy {
+
+        ViewModelProvider(this)[BasketBuddyViewModel::class.java]
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -38,8 +47,26 @@ class MainActivity : ComponentActivity() {
 
         // Load the application interface
         setContent {
-            BasketBuddyApp()
+            BasketBuddyApp(
+                basketBuddyViewModel = basketBuddyViewModel
+            )
         }
+    }
+
+    // Resume backup reminder tracking when the application becomes active
+    override fun onResume() {
+
+        super.onResume()
+
+        basketBuddyViewModel.setBackupReminderTracking(true)
+    }
+
+    // Pause backup reminder tracking when the application becomes inactive
+    override fun onPause() {
+
+        basketBuddyViewModel.setBackupReminderTracking(false)
+
+        super.onPause()
     }
 }
 
@@ -118,6 +145,14 @@ fun BasketBuddyApp(
     val cloudSuccessMessage by basketBuddyViewModel
         .cloudSuccessMessage.collectAsStateWithLifecycle()
 
+    // Observe backup reminder visibility
+    val showBackupReminder by basketBuddyViewModel
+        .showBackupReminder.collectAsStateWithLifecycle()
+
+    // Observe inventory changes awaiting backup
+    val unbackedChanges by basketBuddyViewModel
+        .unbackedChanges.collectAsStateWithLifecycle()
+
     // Track the account connected to the local database
     var activeUserId by remember {
         mutableStateOf<String?>(null)
@@ -166,6 +201,40 @@ fun BasketBuddyApp(
         }
     }
 
+    // Display cloud operation messages outside the Settings screen
+    LaunchedEffect(
+        cloudErrorMessage,
+        cloudSuccessMessage,
+        selectedItem,
+        showAuthentication,
+        currentUser?.uid
+    ) {
+
+        if (
+            selectedItem != NavigationItem.SETTINGS &&
+            !showAuthentication &&
+            currentUser != null
+        ) {
+
+            val message =
+                cloudErrorMessage ?: cloudSuccessMessage
+
+            message?.let {
+
+                snackbarHostState.showSnackbar(
+                    message = it,
+                    duration = if (cloudErrorMessage != null) {
+                        SnackbarDuration.Long
+                    } else {
+                        SnackbarDuration.Short
+                    }
+                )
+
+                basketBuddyViewModel.clearCloudMessages()
+            }
+        }
+    }
+
     // Return to Settings after successful authentication
     LaunchedEffect(currentUser, authenticationLoading) {
 
@@ -211,6 +280,76 @@ fun BasketBuddyApp(
     BasketBuddyTheme(
         darkTheme = darkTheme
     ) {
+
+        // Display the backup reminder for authenticated accounts
+        if (
+            showBackupReminder &&
+            currentUser != null &&
+            accountReady &&
+            !showAuthentication &&
+            !authenticationLoading &&
+            !isCloudLoading
+        ) {
+
+            BackupReminderDialog(
+                unbackedChanges = unbackedChanges,
+
+                // Back up the current account's inventory
+                onBackupClick = {
+
+                    basketBuddyViewModel.backupFromReminder()
+                },
+
+                // Postpone the backup reminder
+                onRemindLaterClick = {
+
+                    basketBuddyViewModel.postponeBackupReminder()
+                }
+            )
+        }
+
+        // Display backup progress outside the Settings screen
+        if (
+            isCloudLoading &&
+            currentUser != null &&
+            accountReady &&
+            !showAuthentication &&
+            selectedItem != NavigationItem.SETTINGS
+        ) {
+
+            AlertDialog(
+                onDismissRequest = {},
+
+                title = {
+
+                    Text("Backing Up Inventory")
+                },
+
+                text = {
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+
+                        CircularProgressIndicator()
+
+                        Text(
+                            text = "Please wait while your inventory is backed up.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                },
+
+                confirmButton = {},
+
+                properties = DialogProperties(
+                    dismissOnBackPress = false,
+                    dismissOnClickOutside = false
+                )
+            )
+        }
 
         Scaffold(
 
