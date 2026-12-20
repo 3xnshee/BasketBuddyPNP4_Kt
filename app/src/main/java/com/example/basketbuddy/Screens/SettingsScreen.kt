@@ -168,140 +168,140 @@ fun SettingsScreen(
             }
         }
 
-        // Cloud storage heading
-        Text(
-            text = "Cloud Storage",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
+        // Display cloud storage options only for authenticated accounts
+        if (isSignedIn) {
 
-        // Cloud storage card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            ),
-            elevation = CardDefaults.cardElevation(
-                defaultElevation = 2.dp
+            // Cloud storage heading
+            Text(
+                text = "Cloud Storage",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
             )
-        ) {
 
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+            // Cloud storage card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                elevation = CardDefaults.cardElevation(
+                    defaultElevation = 2.dp
+                )
             ) {
 
-                // Cloud storage information
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
 
-                    // Cloud storage icon
-                    Icon(
-                        imageVector = Icons.Filled.Cloud,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(32.dp)
-                    )
-
-                    Spacer(modifier = Modifier.width(16.dp))
-
-                    Column(
-                        modifier = Modifier.weight(1f)
+                    // Cloud storage information
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
 
-                        Text(
-                            text = "Inventory Backup",
-                            style = MaterialTheme.typography.titleMedium
+                        // Cloud storage icon
+                        Icon(
+                            imageVector = Icons.Filled.Cloud,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        )
+
+                        Spacer(modifier = Modifier.width(16.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f)
+                        ) {
+
+                            Text(
+                                text = "Inventory Backup",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+
+                            Text(
+                                text = "Back up and restore your shopping list and pantry inventory.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // Back up local inventory to cloud storage
+                    Button(
+                        onClick = {
+
+                            onClearCloudMessages()
+                            showBackupConfirmation = true
+                        },
+                        enabled = isSignedIn &&
+                                !isLoading &&
+                                !isCloudLoading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+
+                        Text("Back Up Inventory")
+                    }
+
+                    // Restore local inventory from cloud storage
+                    OutlinedButton(
+                        onClick = {
+
+                            onClearCloudMessages()
+                            showRestoreConfirmation = true
+                        },
+                        enabled = isSignedIn &&
+                                !isLoading &&
+                                !isCloudLoading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+
+                        Text("Restore Inventory")
+                    }
+
+                    // Display cloud operation loading state
+                    if (isCloudLoading) {
+
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth()
                         )
 
                         Text(
-                            text = if (isSignedIn) {
-                                "Back up and restore your shopping list and pantry inventory."
-                            } else {
-                                "Sign in to access cloud storage."
-                            },
+                            text = "Processing cloud inventory...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                }
 
-                HorizontalDivider()
+                    // Display cloud operation error messages
+                    cloudErrorMessage?.let { message ->
 
-                // Back up local inventory to cloud storage
-                Button(
-                    onClick = {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
 
-                        onClearCloudMessages()
-                        showBackupConfirmation = true
-                    },
-                    enabled = isSignedIn &&
-                            !isLoading &&
-                            !isCloudLoading,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                    // Display cloud operation success messages
+                    cloudSuccessMessage?.let { message ->
 
-                    Text("Back Up Inventory")
-                }
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
 
-                // Restore local inventory from cloud storage
-                OutlinedButton(
-                    onClick = {
-
-                        onClearCloudMessages()
-                        showRestoreConfirmation = true
-                    },
-                    enabled = isSignedIn &&
-                            !isLoading &&
-                            !isCloudLoading,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-
-                    Text("Restore Inventory")
-                }
-
-                // Display cloud operation loading state
-                if (isCloudLoading) {
-
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
+                    // Display cloud storage connectivity requirements
                     Text(
-                        text = "Processing cloud inventory...",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Cloud operations require an internet connection. Local inventory remains available offline.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-
-                // Display cloud operation error messages
-                cloudErrorMessage?.let { message ->
-
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                // Display cloud operation success messages
-                cloudSuccessMessage?.let { message ->
-
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                // Display cloud storage connectivity requirements
-                Text(
-                    text = "Cloud operations require an internet connection. Local inventory remains available offline.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 
